@@ -1,0 +1,444 @@
+print("[ChaosGui] Gelismis Surum Yukleniyor...")
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local LocalizationService = game:GetService("LocalizationService")
+
+local localPlayer = Players.LocalPlayer
+if not localPlayer then return end
+
+-- ==================== KONSOLA BİLGİ YAZDIRMA ====================
+local viewportSize = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector3.zero
+local countryLocale = "Bilinmiyor"
+
+pcall(function()
+	countryLocale = LocalizationService.RobloxLocaleId
+end)
+
+print("========================================")
+print("[ChaosGui] BİLGİ PANELİ:")
+print("• Karakter / Oyuncu Adı: " .. localPlayer.Name .. " (Display: " .. localPlayer.DisplayName .. ")")
+print("• Ulke / Bölge Kodu: " .. tostring(countryLocale))
+print("• Çalıştırıldığı Ekran: " .. tostring(math.floor(viewportSize.X)) .. "x" .. tostring(math.floor(viewportSize.Y)))
+print("• Place ID: " .. tostring(game.PlaceId) .. " | Job ID: " .. tostring(game.JobId))
+print("========================================")
+
+local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 5)
+if not playerGui then return end
+
+if playerGui:FindFirstChild("ChaosGui") then
+	playerGui.ChaosGui:Destroy()
+end
+
+-- Sistem Değişkenleri
+local savedCFrame = nil
+local goingType = "Tween" -- "CFrame" veya "Tween"
+local goingSpeed = 50
+local flySpeed = 50
+
+local noclipEnabled = false
+local flying = false
+local espEnabled = false
+local xrayEnabled = false
+
+local flyConnection = nil
+local upPressed = false
+local downPressed = false
+local originalTransparencies = {}
+local espFolder = nil
+
+-- ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ChaosGui"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 999
+screenGui.Parent = playerGui
+
+-- Ana Pencere
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 360, 0, 370)
+mainFrame.Position = UDim2.new(0.5, -180, 0.5, -185)
+mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+-- Başlık
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 25)
+titleBar.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -30, 1, 0)
+titleLabel.Position = UDim2.new(0, 5, 0, 0)
+titleLabel.Text = "Chaos Gui v2"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.BackgroundTransparency = 1
+titleLabel.Font = Enum.Font.SourceSansBold
+titleLabel.TextSize = 14
+titleLabel.Parent = titleBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 25, 1, 0)
+closeBtn.Position = UDim2.new(1, -25, 0, 0)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.BackgroundTransparency = 1
+closeBtn.Font = Enum.Font.SourceSansBold
+closeBtn.TextSize = 14
+closeBtn.Parent = titleBar
+
+closeBtn.MouseButton1Click:Connect(function()
+	screenGui:Destroy()
+end)
+
+local container = Instance.new("Frame")
+container.Size = UDim2.new(1, 0, 1, -25)
+container.Position = UDim2.new(0, 0, 0, 25)
+container.BackgroundTransparency = 1
+container.Parent = mainFrame
+
+local function createButton(text, pos, size)
+	local btn = Instance.new("TextButton")
+	btn.Size = size or UDim2.new(0, 160, 0, 30)
+	btn.Position = pos
+	btn.Text = text
+	btn.BackgroundColor3 = Color3.fromRGB(180, 30, 30)
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.SourceSans
+	btn.TextSize = 14
+	btn.Parent = container
+	return btn
+end
+
+-- ==================== MOBİL FLY KONTROLLERİ ====================
+local mobileControls = Instance.new("Frame")
+mobileControls.Size = UDim2.new(0, 60, 0, 130)
+mobileControls.Position = UDim2.new(0.85, 0, 0.5, -65)
+mobileControls.BackgroundTransparency = 1
+mobileControls.Visible = false
+mobileControls.Parent = screenGui
+
+local upBtn = Instance.new("TextButton")
+upBtn.Size = UDim2.new(0, 60, 0, 60)
+upBtn.Position = UDim2.new(0, 0, 0, 0)
+upBtn.Text = "UP"
+upBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+upBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+upBtn.Font = Enum.Font.SourceSansBold
+upBtn.TextSize = 16
+upBtn.Parent = mobileControls
+
+local downBtn = Instance.new("TextButton")
+downBtn.Size = UDim2.new(0, 60, 0, 60)
+downBtn.Position = UDim2.new(0, 0, 0, 70)
+downBtn.Text = "DOWN"
+downBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+downBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+downBtn.Font = Enum.Font.SourceSansBold
+downBtn.TextSize = 16
+downBtn.Parent = mobileControls
+
+upBtn.MouseButton1Down:Connect(function() upPressed = true end)
+upBtn.MouseButton1Up:Connect(function() upPressed = false end)
+downBtn.MouseButton1Down:Connect(function() downPressed = true end)
+downBtn.MouseButton1Up:Connect(function() downPressed = false end)
+
+-- ==================== SOL SÜTUN ====================
+local saveBtn = createButton("Save Place", UDim2.new(0, 10, 0, 10))
+
+-- Going Type Seçimi
+local cframeBtn = createButton("Mode: CFrame", UDim2.new(0, 10, 0, 50), UDim2.new(0, 78, 0, 30))
+local tweenBtn = createButton("Mode: Tween", UDim2.new(0, 92, 0, 50), UDim2.new(0, 78, 0, 30))
+
+local function updateGoingTypeUI()
+	cframeBtn.BackgroundColor3 = (goingType == "CFrame") and Color3.fromRGB(30, 180, 30) or Color3.fromRGB(180, 30, 30)
+	tweenBtn.BackgroundColor3 = (goingType == "Tween") and Color3.fromRGB(30, 180, 30) or Color3.fromRGB(180, 30, 30)
+end
+updateGoingTypeUI()
+
+cframeBtn.MouseButton1Click:Connect(function() goingType = "CFrame" updateGoingTypeUI() end)
+tweenBtn.MouseButton1Click:Connect(function() goingType = "Tween" updateGoingTypeUI() end)
+
+local tpBtn = createButton("Go to Saved place", UDim2.new(0, 10, 0, 90))
+local noclipBtn = createButton("Noclip: OFF", UDim2.new(0, 10, 0, 130))
+local flyBtn = createButton("Fly: OFF", UDim2.new(0, 10, 0, 170))
+
+local wsBox = Instance.new("TextBox")
+wsBox.Size = UDim2.new(0, 160, 0, 30)
+wsBox.Position = UDim2.new(0, 10, 0, 210)
+wsBox.Text = "Walkspeed: 16"
+wsBox.BackgroundColor3 = Color3.fromRGB(180, 30, 30)
+wsBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+wsBox.BorderSizePixel = 0
+wsBox.Font = Enum.Font.SourceSans
+wsBox.TextSize = 14
+wsBox.Parent = container
+
+local jpBox = Instance.new("TextBox")
+jpBox.Size = UDim2.new(0, 160, 0, 30)
+jpBox.Position = UDim2.new(0, 10, 0, 250)
+jpBox.Text = "Jumppower: 50"
+jpBox.BackgroundColor3 = Color3.fromRGB(180, 30, 30)
+jpBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+jpBox.BorderSizePixel = 0
+jpBox.Font = Enum.Font.SourceSans
+jpBox.TextSize = 14
+jpBox.Parent = container
+
+-- ==================== SAĞ SÜTUN ====================
+local xrayBtn = createButton("X-ray: OFF", UDim2.new(0, 190, 0, 10))
+local espBtn = createButton("ESP: OFF", UDim2.new(0, 190, 0, 50))
+local rejoinBtn = createButton("Rejoin", UDim2.new(0, 190, 0, 90))
+local serverhopBtn = createButton("Serverhop", UDim2.new(0, 190, 0, 130))
+
+local tpPlayerBox = Instance.new("TextBox")
+tpPlayerBox.Size = UDim2.new(0, 160, 0, 30)
+tpPlayerBox.Position = UDim2.new(0, 190, 0, 170)
+tpPlayerBox.PlaceholderText = "Player Name & Enter"
+tpPlayerBox.Text = ""
+tpPlayerBox.BackgroundColor3 = Color3.fromRGB(180, 30, 30)
+tpPlayerBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpPlayerBox.BorderSizePixel = 0
+tpPlayerBox.Font = Enum.Font.SourceSans
+tpPlayerBox.TextSize = 14
+tpPlayerBox.Parent = container
+
+-- ==================== AKSİYONLAR ====================
+
+saveBtn.MouseButton1Click:Connect(function()
+	local char = localPlayer.Character
+	if char and char:FindFirstChild("HumanoidRootPart") then
+		savedCFrame = char.HumanoidRootPart.CFrame
+		saveBtn.Text = "Saved!"
+		task.wait(1)
+		saveBtn.Text = "Save Place"
+	end
+end)
+
+tpBtn.MouseButton1Click:Connect(function()
+	local char = localPlayer.Character
+	if not char or not char:FindFirstChild("HumanoidRootPart") or not savedCFrame then return end
+	local hrp = char.HumanoidRootPart
+
+	if goingType == "CFrame" then
+		hrp.CFrame = savedCFrame
+	elseif goingType == "Tween" then
+		local distance = (hrp.Position - savedCFrame.Position).Magnitude
+		local tweenTime = math.clamp(distance / goingSpeed, 0.1, 20)
+		local tween = TweenService:Create(hrp, TweenInfo.new(tweenTime, Enum.EasingStyle.Linear), {CFrame = savedCFrame})
+		tween:Play()
+	end
+end)
+
+noclipBtn.MouseButton1Click:Connect(function()
+	noclipEnabled = not noclipEnabled
+	noclipBtn.Text = noclipEnabled and "Noclip: ON" or "Noclip: OFF"
+	noclipBtn.BackgroundColor3 = noclipEnabled and Color3.fromRGB(30, 180, 30) or Color3.fromRGB(180, 30, 30)
+end)
+
+RunService.Stepped:Connect(function()
+	if noclipEnabled and localPlayer.Character then
+		for _, part in ipairs(localPlayer.Character:GetDescendants()) do
+			if part:IsA("BasePart") then part.CanCollide = false end
+		end
+	end
+end)
+
+-- Fly
+flyBtn.MouseButton1Click:Connect(function()
+	flying = not flying
+	flyBtn.Text = flying and "Fly: ON" or "Fly: OFF"
+	flyBtn.BackgroundColor3 = flying and Color3.fromRGB(30, 180, 30) or Color3.fromRGB(180, 30, 30)
+	mobileControls.Visible = flying
+
+	local char = localPlayer.Character
+	if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+	local hrp = char.HumanoidRootPart
+	local hum = char:FindFirstChildOfClass("Humanoid")
+
+	if flying then
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "FlyVelocity"
+		bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+		bv.Velocity = Vector3.zero
+		bv.Parent = hrp
+
+		local bg = Instance.new("BodyGyro")
+		bg.Name = "FlyGyro"
+		bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+		bg.P = 9e4
+		bg.CFrame = hrp.CFrame
+		bg.Parent = hrp
+
+		if hum then hum.PlatformStand = true end
+
+		flyConnection = RunService.RenderStepped:Connect(function()
+			if not flying then return end
+			local cam = workspace.CurrentCamera
+			local moveVector = hum and hum.MoveDirection or Vector3.zero
+			local vertical = 0
+
+			if upPressed or UserInputService:IsKeyDown(Enum.KeyCode.E) or UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				vertical = 1
+			elseif downPressed or UserInputService:IsKeyDown(Enum.KeyCode.Q) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+				vertical = -1
+			end
+
+			local targetVel = Vector3.zero
+			if moveVector.Magnitude > 0 then
+				targetVel = moveVector * flySpeed
+			end
+			bv.Velocity = Vector3.new(targetVel.X, vertical * flySpeed, targetVel.Z)
+			bg.CFrame = cam.CFrame
+		end)
+	else
+		if flyConnection then flyConnection:Disconnect() end
+		if hrp:FindFirstChild("FlyVelocity") then hrp.FlyVelocity:Destroy() end
+		if hrp:FindFirstChild("FlyGyro") then hrp.FlyGyro:Destroy() end
+		if hum then hum.PlatformStand = false end
+	end
+end)
+
+-- ESP
+espBtn.MouseButton1Click:Connect(function()
+	espEnabled = not espEnabled
+	espBtn.Text = espEnabled and "ESP: ON" or "ESP: OFF"
+	espBtn.BackgroundColor3 = espEnabled and Color3.fromRGB(30, 180, 30) or Color3.fromRGB(180, 30, 30)
+
+	if espEnabled then
+		espFolder = Instance.new("Folder", screenGui)
+		espFolder.Name = "ESP_Folder"
+
+		local function createESP(plr)
+			if plr == localPlayer then return end
+
+			local function addESP(char)
+				if not char or not espEnabled then return end
+				local head = char:WaitForChild("Head", 5)
+				local hum = char:WaitForChild("Humanoid", 5)
+				if not head or not hum then return end
+
+				local hl = Instance.new("Highlight", espFolder)
+				hl.Adornee = char
+				hl.FillColor = Color3.fromRGB(255, 0, 0)
+
+				local bb = Instance.new("BillboardGui", espFolder)
+				bb.Adornee = head
+				bb.Size = UDim2.new(0, 200, 0, 40)
+				bb.StudsOffset = Vector3.new(0, 2.5, 0)
+				bb.AlwaysOnTop = true
+
+				local txt = Instance.new("TextLabel", bb)
+				txt.Size = UDim2.new(1, 0, 1, 0)
+				txt.BackgroundTransparency = 1
+				txt.TextColor3 = Color3.fromRGB(0, 255, 0)
+				txt.Font = Enum.Font.SourceSansBold
+				txt.TextSize = 14
+				txt.TextStrokeTransparency = 0
+
+				local function updateText()
+					if hum and hum.Parent then
+						txt.Text = string.format("%s\nHealth: %d/%d", plr.DisplayName, math.floor(hum.Health), math.floor(hum.MaxHealth))
+					end
+				end
+
+				updateText()
+				hum:GetPropertyChangedSignal("Health"):Connect(updateText)
+			end
+
+			if plr.Character then addESP(plr.Character) end
+			plr.CharacterAdded:Connect(addESP)
+		end
+
+		for _, plr in ipairs(Players:GetPlayers()) do createESP(plr) end
+		Players.PlayerAdded:Connect(createESP)
+	else
+		if espFolder then espFolder:Destroy() end
+	end
+end)
+
+-- Walkspeed / Jumppower
+wsBox.FocusLost:Connect(function()
+	local num = tonumber(wsBox.Text:match("%d+"))
+	if num and localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid") then
+		localPlayer.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = num
+		wsBox.Text = "Walkspeed: " .. tostring(num)
+	end
+end)
+
+jpBox.FocusLost:Connect(function()
+	local num = tonumber(jpBox.Text:match("%d+"))
+	if num and localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid") then
+		local hum = localPlayer.Character:FindFirstChildOfClass("Humanoid")
+		hum.UseJumpPower = true
+		hum.JumpPower = num
+		jpBox.Text = "Jumppower: " .. tostring(num)
+	end
+end)
+
+-- X-Ray
+xrayBtn.MouseButton1Click:Connect(function()
+	xrayEnabled = not xrayEnabled
+	xrayBtn.Text = xrayEnabled and "X-ray: ON" or "X-ray: OFF"
+	xrayBtn.BackgroundColor3 = xrayEnabled and Color3.fromRGB(30, 180, 30) or Color3.fromRGB(180, 30, 30)
+
+	if xrayEnabled then
+		for _, part in ipairs(workspace:GetDescendants()) do
+			if part:IsA("BasePart") and not part:IsDescendantOf(localPlayer.Character) and part.Transparency < 0.5 then
+				originalTransparencies[part] = part.Transparency
+				part.Transparency = 0.6
+			end
+		end
+	else
+		for part, trans in pairs(originalTransparencies) do
+			if part and part.Parent then part.Transparency = trans end
+		end
+		originalTransparencies = {}
+	end
+end)
+
+-- TP Player
+tpPlayerBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed and tpPlayerBox.Text ~= "" then
+		local name = tpPlayerBox.Text:lower()
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= localPlayer and (plr.Name:lower():find(name) or plr.DisplayName:lower():find(name)) then
+				if plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") then
+					localPlayer.Character.HumanoidRootPart.CFrame = plr.Character.HumanoidRootPart.CFrame
+				end
+				break
+			end
+		end
+	end
+end)
+
+-- Serverhop & Rejoin
+rejoinBtn.MouseButton1Click:Connect(function()
+	TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, localPlayer)
+end)
+
+serverhopBtn.MouseButton1Click:Connect(function()
+	pcall(function()
+		local sfUrl = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/0?sortOrder=Desc&limit=100"
+		local req = game:HttpGet(sfUrl)
+		local data = game:GetService("HttpService"):JSONDecode(req)
+		for _, server in ipairs(data.data) do
+			if server.playing < server.maxPlayers and server.id ~= game.JobId then
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, localPlayer)
+				break
+			end
+		end
+	end)
+end)
+
+print("[ChaosGui] Basariyla Yuklendi!")
+
